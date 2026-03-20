@@ -12,7 +12,7 @@ BEGIN {
         plan skip_all => 'Non-Unix platform';
     }
     else {
-        plan tests => 118;
+        plan tests => 124;
     }
 }
 
@@ -266,4 +266,33 @@ foreach (qw/ EXPORT_LIST PERL_ARCHIVE PERL_ARCHIVE_AFTER /)
     my $t = bless { NAME => "Foo", FULLPERL => $0, DIR => [] }, $class;
     $t->makeaperl( TARGET => "Tgt" );
     is_deeply( \@ARGV, \@targv, 'ARGV is not polluted by makeaperl' );
+}
+
+###############################################################################
+# static_lib_fixtures tests
+
+{
+    my $t = bless { NAME => "Foo" }, $class;
+
+    # No MYEXTLIB: returns undef
+    is($t->static_lib_fixtures(), undef,
+        'static_lib_fixtures: no MYEXTLIB returns undef');
+
+    # Single MYEXTLIB: original CP behavior
+    $t->{MYEXTLIB} = 'mylib/libfoo$(LIB_EXT)';
+    my $single = $t->static_lib_fixtures();
+    like($single, qr/\$\(CP\) \$\(MYEXTLIB\)/,
+        'static_lib_fixtures: single MYEXTLIB uses $(CP) $(MYEXTLIB)');
+    unlike($single, qr/myextlib_tmp/,
+        'static_lib_fixtures: single MYEXTLIB has no merge logic');
+
+    # Multiple MYEXTLIB: merge behavior
+    $t->{MYEXTLIB} = 'brotli/libcommon.a brotli/libdec.a brotli/libenc.a';
+    my $multi = $t->static_lib_fixtures();
+    like($multi, qr/\$\(CP\) brotli\/libcommon\.a/,
+        'static_lib_fixtures: multiple MYEXTLIB copies first lib');
+    like($multi, qr/\$\(.*AR\) x.*libdec\.a/,
+        'static_lib_fixtures: multiple MYEXTLIB extracts second lib');
+    like($multi, qr/\$\(.*AR\) x.*libenc\.a/,
+        'static_lib_fixtures: multiple MYEXTLIB extracts third lib');
 }

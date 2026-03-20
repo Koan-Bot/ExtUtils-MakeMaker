@@ -3671,7 +3671,9 @@ MAKE_FRAG
 =item static_lib_fixtures
 
 Handles copying C<$(MYEXTLIB)> as starter for final static library that
-then gets added to.
+then gets added to.  When C<MYEXTLIB> contains multiple libraries
+(space-separated), the first is copied as the base archive and objects
+from each additional library are extracted and merged in.
 
 =cut
 
@@ -3680,7 +3682,25 @@ sub static_lib_fixtures {
     # If this extension has its own library (eg SDBM_File)
     # then copy that to $(INST_STATIC) and add $(OBJECT) into it.
     return unless $self->{MYEXTLIB};
-    "\t\$(CP) \$(MYEXTLIB) \"\$\@\"\n";
+    my @libs = split /\s+/, $self->{MYEXTLIB};
+    if (@libs <= 1) {
+        return "\t\$(CP) \$(MYEXTLIB) \"\$\@\"\n";
+    }
+    # Multiple MYEXTLIB files: copy the first as seed archive,
+    # then extract objects from each additional library and merge.
+    my $ar = (exists $self->{FULL_AR} && -x $self->{FULL_AR})
+        ? 'FULL_AR' : 'AR';
+    my @m;
+    push @m, "\t\$(CP) $libs[0] \"\$\@\"\n";
+    for my $lib (@libs[1..$#libs]) {
+        push @m,
+            "\t_myextlib_tmp=\"\$\@.myextlib.\$\$\$\$\" && _myextlib_pwd=\$\$(pwd) && \\\n",
+            "\t  mkdir -p \"\$\$_myextlib_tmp\" && \\\n",
+            "\t  (cd \"\$\$_myextlib_tmp\" && \$($ar) x \"\$\$_myextlib_pwd/$lib\") && \\\n",
+            "\t  \$($ar) \$(AR_STATIC_ARGS) \"\$\@\" \"\$\$_myextlib_tmp\"/* && \\\n",
+            "\t  \$(RM_RF) \"\$\$_myextlib_tmp\"\n";
+    }
+    return join '', @m;
 }
 
 =item static_lib_pure_cmd
